@@ -74,7 +74,7 @@ The plugin edits two files. In `AppDelegate.swift` it replaces `bundleURL()`. In
 
 Android also generates a small local Expo module in `modules/pear-runtime-reload`
 (or the configured `expo.autolinking.nativeModulesDir`) so that reloads repeat the
-same version check. Its native source is kept in `ota-templates.js`.
+same version check. Its native source is kept in [lib/pear-runtime-reload](./lib/pear-runtime-reload).
 
 Android requires Expo SDK 55 or newer, whose template uses `ExpoReactHostFactory.getDefaultReactHost()`. A successful Android prebuild generates the module whenever the native code uses its reload hook. If prebuild preserves manually edited code without that hook, it skips module generation. Expo Autolinking must include the generated module.
 

@@ -1,10 +1,6 @@
 const { test } = require('brittle')
 const fixtures = require('./fixtures')
-const {
-  patchAppDelegate,
-  patchMainApplication,
-  androidReloadModule
-} = require('../lib/ota-templates')
+const { patchAppDelegate, patchMainApplication } = require('../lib/ota-templates')
 
 const BUNDLE_ROOT = '.expo/.virtual-metro-entry'
 const SDKS = ['53', '54', '55']
@@ -193,11 +189,6 @@ test('Android reloads reevaluate the existing version check', (t) => {
   t.ok(kotlin.includes(registration))
   t.ok(kotlin.indexOf('if (BuildConfig.DEBUG) return null') < kotlin.indexOf(registration))
   t.ok(kotlin.indexOf(registration) < kotlin.indexOf('return try'))
-  const files = androidReloadModule()
-  t.is(Object.keys(files).length, 4)
-  const hook = files['android/src/main/java/to/holepunch/pear/runtime/PearRuntimePackage.kt']
-  t.ok(hook.includes('return provider() ?: "assets://index.android.bundle"'))
-  t.ok(hook.includes('if (bundleFileProvider == null) return emptyList()'))
 })
 
 test('unmodified v3 Android code upgrades to the reload hook', (t) => {

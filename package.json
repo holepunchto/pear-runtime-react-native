@@ -10,7 +10,7 @@
   "files": [
     "package.json",
     "plugin.js",
-    "lib/ota-templates.js"
+    "lib"
   ],
   "scripts": {
     "format": "prettier . --write",

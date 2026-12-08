@@ -34,11 +34,7 @@ function pearOta(config) {
       typeof nativeDir === 'string' ? nativeDir : 'modules',
       'pear-runtime-reload'
     )
-    for (const [file, contents] of Object.entries(t.androidReloadModule())) {
-      const destination = path.join(dir, file)
-      await fs.mkdir(path.dirname(destination), { recursive: true })
-      await fs.writeFile(destination, contents)
-    }
+    await fs.cp(path.join(__dirname, 'lib', 'pear-runtime-reload'), dir, { recursive: true })
     return config
   })
 }
