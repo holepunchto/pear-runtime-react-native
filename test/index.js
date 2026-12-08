@@ -21,24 +21,6 @@ const PLATFORMS = [
   }
 ]
 
-test('generates SemVer OTA boot control', (t) => {
-  const swift = patchAppDelegate(appDelegate('55'), BUNDLE_ROOT)
-  const kotlin = patchMainApplication(mainApplication('55'))
-
-  t.ok(swift.includes('// pear-runtime-react-native OTA v4'))
-  t.ok(swift.includes('pearOtaSemVerNewer(version, native)'))
-  t.ok(swift.includes('omittingEmptySubsequences: false'))
-  t.ok(kotlin.includes('// pear-runtime-react-native OTA v4'))
-  t.ok(kotlin.includes('pearOtaSemVerNewer(version, native)'))
-  t.ok(kotlin.includes('pearSemVerPattern.matchEntire(value)'))
-  t.ok(
-    kotlin.includes(
-      'if (bundle.exists() && pearOtaSemVerNewer(version, native)) bundle.absolutePath else null'
-    )
-  )
-  t.ok(kotlin.includes('jsBundleFilePath = pearOtaBundle(applicationContext)'))
-})
-
 test('linked code is delimited so it can be recognised later', (t) => {
   for (const source of [
     patchAppDelegate(appDelegate('55'), BUNDLE_ROOT),
@@ -59,11 +41,11 @@ test('patches the stock AppDelegate of every supported SDK, once', (t) => {
     const patched = patchAppDelegate(stock, BUNDLE_ROOT)
 
     t.not(patched, null, `sdk ${sdk} patched`)
-    t.is(
-      (patched.match(/private func pearOtaSemVerNewer/g) || []).length,
-      1,
-      `sdk ${sdk} one helper`
-    )
+    const access = sdk === '55' ? 'internal ' : ''
+    t.ok(patched.startsWith(access + 'import PearOtaBoot\n'), `sdk ${sdk} import matches Expo`)
+    t.ok(patched.includes('PearBootStore.shared.bundleURL('))
+    t.ok(patched.includes('UIApplication.shared.applicationState != .background'))
+    t.ok(patched.includes('?? Bundle.main.url(forResource: "main", withExtension: "jsbundle")'))
     t.is((patched.match(/override func bundleURL/g) || []).length, 1, `sdk ${sdk} one bundleURL`)
     t.ok(patched.includes('class AppDelegate'), `sdk ${sdk} rest of the file kept`)
     t.is(patchAppDelegate(patched, BUNDLE_ROOT), null, `sdk ${sdk} idempotent`)
@@ -72,6 +54,11 @@ test('patches the stock AppDelegate of every supported SDK, once', (t) => {
 
 test('android linking requires the SDK 55 react host', (t) => {
   const patched = patchMainApplication(mainApplication('55'))
+  const debug = patched.indexOf('if (BuildConfig.DEBUG) return null')
+  const provider = patched.indexOf('PearRuntimePackage.bundleFileProvider = {')
+  t.ok(debug >= 0 && provider > debug, 'release builds register the provider')
+  t.ok(patched.indexOf('PearOtaBoot.shared.select(') > provider)
+  t.ok(patched.includes('PearRuntimePackage.hasUi'))
   t.ok(patched.includes('jsBundleFilePath = pearOtaBundle(applicationContext)'))
   t.is(patchMainApplication(patched), null, 'idempotent')
 
@@ -108,17 +95,13 @@ test('another version is replaced while the edit comment is there', (t) => {
   for (const { name, patch, stock } of PLATFORMS) {
     const linked = patch(stock())
 
-    for (const other of ['1', '3', '99']) {
-      const { result, warnings } = withoutWarnings(() =>
-        patch(linked.replace(/OTA v\d+/g, 'OTA v' + other))
-      )
-
-      t.not(result, null, name + ': v' + other + ' replaced')
-      t.absent(result.includes('OTA v' + other), name + ': old block gone')
-      t.is((result.match(/\/\/ !!!/g) || []).length, 1, name + ': one edit comment')
-      t.is((result.match(/OTA v\d+ end/g) || []).length, 1, name + ': one end marker')
+    for (const other of ['1', '3', '4', '99']) {
+      const previous = linked
+        .replace(/^internal import PearOtaBoot\n/, '')
+        .replace(/OTA v\d+/g, 'OTA v' + other)
+      const { result, warnings } = withoutWarnings(() => patch(previous))
+      t.is(result, linked, name + ': upgrading v' + other + ' matches a fresh prebuild')
       t.is(warnings.length, 0, name + ': nothing to warn about')
-      t.is(patch(result), null, name + ': result is current')
     }
   }
 })
@@ -180,23 +163,4 @@ test('kotlin argument injection lands after code, not inside a trailing comment'
   t.ok(out.includes('packageList = PackageList(this).packages,'))
   t.absent(out.includes('// TODO add custom packages,'), 'comment kept intact')
   t.is((out.match(/jsBundleFilePath = pearOtaBundle/g) || []).length, 1)
-})
-
-test('Android reloads reevaluate the existing version check', (t) => {
-  const kotlin = patchMainApplication(mainApplication('55'))
-  const registration =
-    'to.holepunch.pear.runtime.PearRuntimePackage.bundleFileProvider = { pearOtaBundle(context) }'
-  t.ok(kotlin.includes(registration))
-  t.ok(kotlin.indexOf('if (BuildConfig.DEBUG) return null') < kotlin.indexOf(registration))
-  t.ok(kotlin.indexOf(registration) < kotlin.indexOf('return try'))
-})
-
-test('unmodified v3 Android code upgrades to the reload hook', (t) => {
-  const linked = patchMainApplication(mainApplication('55'))
-    .replace(/OTA v4/g, 'OTA v3')
-    .replace(/^.*bundleFileProvider =.*\n/m, '')
-  const patched = patchMainApplication(linked)
-  t.ok(patched.includes('bundleFileProvider = { pearOtaBundle(context) }'))
-  t.is((patched.match(/jsBundleFilePath = pearOtaBundle/g) || []).length, 1)
-  t.is(patchMainApplication(patched), null)
 })

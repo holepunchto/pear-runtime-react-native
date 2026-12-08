@@ -6,7 +6,7 @@ Native OTA setup for React Native apps. An [Expo](https://expo.dev) config plugi
 npm install pear-runtime-react-native
 ```
 
-There is no runtime API here and nothing to import in app code. The runtime side (storage, bare workers, update flow) is in [pear-mobile](https://github.com/holepunchto/pear-mobile).
+The app confirms a successful trial through the native Expo module `PearOtaBoot`. [pear-mobile](https://github.com/holepunchto/pear-mobile) starts the Bare worker and manages downloads.
 
 ## MVP - EXPERIMENTAL
 
@@ -70,11 +70,7 @@ Then generate the native projects:
 npx expo prebuild
 ```
 
-The plugin edits two files. In `AppDelegate.swift` it replaces `bundleURL()`. In `MainApplication.kt` it passes `jsBundleFilePath` into `ExpoReactHostFactory.getDefaultReactHost()` and appends the version check helpers.
-
-Android also generates a small local Expo module in `modules/pear-runtime-reload`
-(or the configured `expo.autolinking.nativeModulesDir`) so that reloads repeat the
-same version check. Its native source is kept in [lib/pear-runtime-reload](./lib/pear-runtime-reload).
+The plugin connects `AppDelegate.swift` to the `PearOtaBoot` pod. On Android it registers a release bundle provider in `MainApplication.kt` and generates a local Expo module under `modules/pear-runtime-reload` (or the configured `expo.autolinking.nativeModulesDir`).
 
 Android requires Expo SDK 55 or newer, whose template uses `ExpoReactHostFactory.getDefaultReactHost()`. A successful Android prebuild generates the module whenever the native code uses its reload hook. If prebuild preserves manually edited code without that hook, it skips module generation. Expo Autolinking must include the generated module.
 
@@ -84,14 +80,27 @@ For plain React Native projects the native logic has to be integrated by hand, s
 
 ## Boot control
 
-Release builds load the downloaded OTA update only if the `version` in of the `package.json` that the OTA was deployed with is newer than the installed app version. If it is not newer they load the bundle shipped in the app's binary. Debug builds always load from Metro.
+On a release UI launch or reload, native tries an OTA if its version exceeds the installed app and every previously tried OTA under [SemVer precedence](https://semver.org). It copies the bundle and its assets into a versioned directory and records the attempt before running JavaScript. If the app exits before confirmation, the next launch uses the last eligible confirmed OTA or the shipped bundle. Debug builds use Metro.
 
-Where the OTA folder lives, and what the version gets compared against:
+In the root component’s mount effect, confirm the running bundle’s own `package.json` version before starting the worker or opening versioned storage. Include this call in every OTA:
 
-- iOS: `<Application Support>/pear-runtime/ota`, compared with `CFBundleShortVersionString`
-- Android: `<filesDir>/pear-runtime/ota`, compared with the package `versionName`
+```js
+import { reloadAppAsync, requireOptionalNativeModule } from 'expo-modules-core'
 
-Comparison is plain [SemVer 2.0.0](https://semver.org), no extra rules on top. Both sides must be valid SemVer. Anything the spec rejects counts as not newer, so a bad version string just means the app keeps booting the bundle of the app binary (not the OTA one).
+function startWorker(version, bundle, argv) {
+  try {
+    requireOptionalNativeModule('PearOtaBoot')?.confirm(version)
+  } catch {
+    reloadAppAsync('Pear bundle confirmation failed').catch(console.error)
+    return
+  }
+  return PearRuntime.run('/worker.bundle', bundle, argv)
+}
+```
+
+A successful confirmation makes this OTA the next fallback. The guard takes effect in binaries that ship the native module.
+
+The boot store lives in `<Application Support>/pear-runtime` on iOS and `<filesDir>/pear-runtime` on Android. The updater owns `ota/`. Native code owns `boot-slots/<version>/` and the `main` and `tried` version fields in `boot.json`. A store version at or above the confirmed OTA takes precedence.
 
 ## What an OTA may change
 
@@ -125,7 +134,7 @@ Versions must be valid SemVer and strictly monotonic across native and OTA relea
 Two independent gates enforce different halves of this, and they are worth keeping apart:
 
 - `pear.json` `updates.minver` is checked by `pear-mobile` before a payload is downloaded and applied. It stops an OTA from reaching a native build that is too old for it, which is the forward direction. See [pear-mobile](https://github.com/holepunchto/pear-mobile#native-compatibility).
-- Boot control, in this package, runs on every launch and compares only the installed OTA manifest version against the native version. It never reads `pear.json`, so `minver` plays no part in choosing which bundle boots.
+- Boot control compares downloaded, previously tried and confirmed versions with the installed native version at bundle selection.
 
 ## Getting a payload onto the device
 
@@ -140,7 +149,7 @@ Boot control only chooses between bundles that are already on the device. Produc
 
 Staging, provisioning, and multisig are covered by the [hello-pear-react-native guide](https://github.com/holepunchto/hello-pear-react-native#deployments) and the [Pear docs](https://docs.pears.com).
 
-The one part of that flow which crosses into this package is the pair of files boot control reads. Applying an update leaves `app.bundle` and `package.json` together in `pear-runtime/ota`, and the native code needs both: no manifest means no version to compare, which means the shipped bundle is used. A custom downloader has to preserve that pair.
+Applying an update leaves `app.bundle`, `package.json` and any bundled assets together in `pear-runtime/ota`. A custom downloader must preserve that layout.
 
 ## Prebuild and testing
 
@@ -168,14 +177,13 @@ After applying an update, Expo's `reloadAppAsync()` activates it on both platfor
 
 ## What the plugin will and will not touch
 
-The plugin only rewrites the two functions named above and leaves the rest of both files alone. What
-it writes is wrapped in comments:
+The plugin adds a Swift import and marks the generated bundle-selection code in both native files.
 
 ```swift
 // !!! REMOVE THIS AND ONLY THIS COMMENT IF YOU EDIT !!!
-// pear-runtime-react-native OTA v4
+// pear-runtime-react-native OTA v5
 ...
-// pear-runtime-react-native OTA v4 end
+// pear-runtime-react-native OTA v5 end
 ```
 
 > [!WARNING]
@@ -187,7 +195,7 @@ it writes is wrapped in comments:
 
 Once linked, a later prebuild reads the version and the edit comment, nothing else:
 
-Both platforms use the shared template revision v4.
+Both platforms use the shared template revision v5.
 
 | What it finds                         | What it does                     |
 | ------------------------------------- | -------------------------------- |
@@ -206,14 +214,12 @@ Blocks written before the closing marker existed cannot be delimited, so those w
 
 ## Plain React Native
 
-The plugin only works with Expo. It runs as an Expo config mod, and the Android patch looks for `ExpoReactHostFactory`. Without Expo the same changes have to be applied to the `ios/` and `android/` projects by hand:
+For a manually managed project, call the same boot store from the native bundle loader on each release launch and reload. Supply the native app version and whether the launch has a UI. Use the shipped bundle when the store returns no URL or path.
 
-- iOS: override `bundleURL()` in `AppDelegate`. Return `<Application Support>/pear-runtime/ota/app.bundle` if it exists and its `package.json` `version` is newer than `CFBundleShortVersionString`, otherwise return the shipped `main.jsbundle`.
-- Android: override `getJSBundleFile()` on the `ReactNativeHost`. Return `<filesDir>/pear-runtime/ota/app.bundle` under the same condition, otherwise `null`.
+- iOS uses `PearBootStore.shared.bundleURL(nativeVersion:allowTrial:)` from [PearBootStore.swift](./lib/ios/PearBootStore.swift).
+- Android uses `PearOtaBoot.shared.select(root, nativeVersion, allowTrial)` from [PearOtaBoot.kt](./lib/pear-runtime-reload/android/src/main/java/to/holepunch/pear/runtime/PearOtaBoot.kt).
 
-The Swift and Kotlin the plugin generates lives in [ota-templates.js](./lib/ota-templates.js) and can be used for reference.
-
-Without Expo, omit the `PearRuntimePackage.bundleFileProvider` registration when adapting the Android helper. The generated reload module requires Expo; a plain React Native integration needs its own bundle loader that repeats the check on reload, or a full process restart.
+Expose the store's synchronous `confirm(version)` method to JavaScript and call it at the same point before worker startup.
 
 ## Conflicts and expectations
 
