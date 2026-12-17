@@ -9,7 +9,11 @@ public final class PearBootStore {
   private struct State: Codable {
     var main: String?
     var tried: String?
+    var attempts: Int?
   }
+
+  // Under UIScene even a tap launch can look like a background launch before React starts.
+  private static let maxAttempts = 2
 
   private let lock = NSLock()
   private let files = FileManager.default
@@ -17,6 +21,7 @@ public final class PearBootStore {
   private let slots: URL
   private let incoming: URL
   private let stateFile: URL
+  private var firstBoot = true
   private var trial: String?
   private var confirmationFailed = false
 
@@ -27,9 +32,12 @@ public final class PearBootStore {
     stateFile = root.appendingPathComponent("boot.json")
   }
 
-  public func bundleURL(nativeVersion: String, allowTrial: Bool = true) -> URL? {
+  public func bundleURL(nativeVersion: String) -> URL? {
     lock.lock()
-    defer { lock.unlock() }
+    defer {
+      firstBoot = false
+      lock.unlock()
+    }
     confirmationFailed = false
 
     guard var state = try? readState() else {
@@ -41,21 +49,34 @@ public final class PearBootStore {
       return bundle
     }
     trial = nil
-    if allowTrial { prune(keeping: state.main) }
 
     let previous = [nativeVersion, state.main, state.tried].compactMap { $0 }
-    if allowTrial, let version = version(in: incoming),
+    let attempts = max(1, state.attempts ?? 1)
+    if let version = version(in: incoming),
       previous.allSatisfy({ OtaBundle.isNewer(version, than: $0) })
     {
+      prune(keeping: state.main)
       do {
         let bundle = try snapshot(version)
         state.tried = version
+        state.attempts = 1
         try write(state)
         trial = version
         return bundle
       } catch {
         prune(keeping: state.main)
       }
+    } else if let version = state.tried, attempts < Self.maxAttempts,
+      state.main.map({ OtaBundle.isNewer(version, than: $0) }) ?? true,
+      let bundle = bundle(for: version, above: nativeVersion)
+    {
+      state.attempts = attempts + 1
+      if firstBoot, (try? write(state)) != nil {
+        trial = version
+        return bundle
+      }
+    } else {
+      prune(keeping: state.main)
     }
     return state.main.flatMap { bundle(for: $0, above: nativeVersion) }
   }
@@ -69,10 +90,15 @@ public final class PearBootStore {
     self.trial = nil
     confirmationFailed = true
     var state = try readState()
-    guard version == trial, state.tried == trial, isDirectory(slots),
-      self.version(in: slots.appendingPathComponent(trial)) == trial
+    guard state.tried == trial, state.main != trial, isDirectory(slots)
     else { throw BootError.confirmationFailed }
+    let slot = slots.appendingPathComponent(trial)
+    defer {
+      if confirmationFailed { try? files.removeItem(at: slot) }
+    }
+    guard version == trial, self.version(in: slot) == trial else { throw BootError.confirmationFailed }
     state.main = trial
+    state.attempts = nil
     try write(state)
     confirmationFailed = false
     prune(keeping: trial)

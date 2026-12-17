@@ -43,8 +43,8 @@ test('patches the stock AppDelegate of every supported SDK, once', (t) => {
     t.not(patched, null, `sdk ${sdk} patched`)
     const access = sdk === '55' ? 'internal ' : ''
     t.ok(patched.startsWith(access + 'import PearOtaBoot\n'), `sdk ${sdk} import matches Expo`)
-    t.ok(patched.includes('PearBootStore.shared.bundleURL('))
-    t.ok(patched.includes('UIApplication.shared.applicationState != .background'))
+    t.ok(patched.includes('PearBootStore.shared.bundleURL(nativeVersion: native ?? "")'))
+    t.absent(patched.includes('UIApplication.shared.applicationState'))
     t.ok(patched.includes('?? Bundle.main.url(forResource: "main", withExtension: "jsbundle")'))
     t.is((patched.match(/override func bundleURL/g) || []).length, 1, `sdk ${sdk} one bundleURL`)
     t.ok(patched.includes('class AppDelegate'), `sdk ${sdk} rest of the file kept`)
@@ -95,7 +95,7 @@ test('another version is replaced while the edit comment is there', (t) => {
   for (const { name, patch, stock } of PLATFORMS) {
     const linked = patch(stock())
 
-    for (const other of ['1', '3', '4', '99']) {
+    for (const other of ['1', '3', '4', '5', '99']) {
       const previous = linked
         .replace(/^internal import PearOtaBoot\n/, '')
         .replace(/OTA v\d+/g, 'OTA v' + other)

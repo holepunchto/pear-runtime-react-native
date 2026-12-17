@@ -80,18 +80,24 @@ For plain React Native projects the native logic has to be integrated by hand, s
 
 ## Boot control
 
-On a release UI launch or reload, native tries an OTA if its version exceeds the installed app and every previously tried OTA under [SemVer precedence](https://semver.org). It copies the bundle and its assets into a versioned directory and records the attempt before running JavaScript. If the app exits before confirmation, the next launch uses the last eligible confirmed OTA or the shipped bundle. Debug builds use Metro.
+In release builds, native tries a new OTA if its version exceeds the installed app and every previously tried OTA under [SemVer precedence](https://semver.org). It copies the bundle and its assets into a versioned directory and records the attempt before running JavaScript. Debug builds use Metro.
 
-In the root component’s mount effect, confirm the running bundle’s own `package.json` version before starting the worker or opening versioned storage. Include this call in every OTA:
+- **iOS** allows two attempts. A foreground launch can still appear to be in the background when iOS asks for the bundle. Every launch is eligible, and if the process exits before confirmation, the next launch retries the saved bundle once.
+- **Android** allows one attempt and only starts a trial when the app has a UI.
+
+Reloading JavaScript in the same process does not consume another attempt. Once the attempts run out, the next launch uses the last eligible confirmed OTA or the shipped bundle.
+
+In the root component’s mount effect, confirm the running bundle’s own `package.json` version before starting the worker or opening versioned storage. Include this call in every OTA. If confirmation fails, ask the user to fully close and reopen the app. An automatic JavaScript reload can run the same failing bundle again.
 
 ```js
-import { reloadAppAsync, requireOptionalNativeModule } from 'expo-modules-core'
+import { requireOptionalNativeModule } from 'expo-modules-core'
+import { Alert } from 'react-native'
 
 function startWorker(version, bundle, argv) {
   try {
     requireOptionalNativeModule('PearOtaBoot')?.confirm(version)
   } catch {
-    reloadAppAsync('Pear bundle confirmation failed').catch(console.error)
+    Alert.alert('Restart the app', 'Fully close the app and open it again to continue.')
     return
   }
   return PearRuntime.run('/worker.bundle', bundle, argv)
@@ -100,7 +106,7 @@ function startWorker(version, bundle, argv) {
 
 A successful confirmation makes this OTA the next fallback. The guard takes effect in binaries that ship the native module.
 
-The boot store lives in `<Application Support>/pear-runtime` on iOS and `<filesDir>/pear-runtime` on Android. The updater owns `ota/`. Native code owns `boot-slots/<version>/` and the `main` and `tried` version fields in `boot.json`. A store version at or above the confirmed OTA takes precedence.
+The boot store lives in `<Application Support>/pear-runtime` on iOS and `<filesDir>/pear-runtime` on Android. The updater owns `ota/`. Native code owns `boot-slots/<version>/` and tracks the confirmed version (`main`) and last attempted version (`tried`) in `boot.json`. iOS also records the trial's `attempts` count. A store version at or above the confirmed OTA takes precedence.
 
 ## What an OTA may change
 
@@ -181,9 +187,9 @@ The plugin adds a Swift import and marks the generated bundle-selection code in 
 
 ```swift
 // !!! REMOVE THIS AND ONLY THIS COMMENT IF YOU EDIT !!!
-// pear-runtime-react-native OTA v5
+// pear-runtime-react-native OTA v6
 ...
-// pear-runtime-react-native OTA v5 end
+// pear-runtime-react-native OTA v6 end
 ```
 
 > [!WARNING]
@@ -195,7 +201,7 @@ The plugin adds a Swift import and marks the generated bundle-selection code in 
 
 Once linked, a later prebuild reads the version and the edit comment, nothing else:
 
-Both platforms use the shared template revision v5.
+Both platforms use the shared template revision v6.
 
 | What it finds                         | What it does                     |
 | ------------------------------------- | -------------------------------- |
@@ -214,9 +220,9 @@ Blocks written before the closing marker existed cannot be delimited, so those w
 
 ## Plain React Native
 
-For a manually managed project, call the same boot store from the native bundle loader on each release launch and reload. Supply the native app version and whether the launch has a UI. Use the shipped bundle when the store returns no URL or path.
+For a manually managed project, call the same boot store from the native bundle loader on each release launch and reload. Supply the native app version. On Android, set `allowTrial` according to whether the launch has a UI. Use the shipped bundle when the store returns no URL or path.
 
-- iOS uses `PearBootStore.shared.bundleURL(nativeVersion:allowTrial:)` from [PearBootStore.swift](./lib/ios/PearBootStore.swift).
+- iOS uses `PearBootStore.shared.bundleURL(nativeVersion:)` from [PearBootStore.swift](./lib/ios/PearBootStore.swift).
 - Android uses `PearOtaBoot.shared.select(root, nativeVersion, allowTrial)` from [PearOtaBoot.kt](./lib/pear-runtime-reload/android/src/main/java/to/holepunch/pear/runtime/PearOtaBoot.kt).
 
 Expose the store's synchronous `confirm(version)` method to JavaScript and call it at the same point before worker startup.
