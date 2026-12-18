@@ -187,9 +187,9 @@ The plugin adds a Swift import and marks the generated bundle-selection code in 
 
 ```swift
 // !!! REMOVE THIS AND ONLY THIS COMMENT IF YOU EDIT !!!
-// pear-runtime-react-native OTA v6
+// pear-runtime-react-native OTA v5
 ...
-// pear-runtime-react-native OTA v6 end
+// pear-runtime-react-native OTA v5 end
 ```
 
 > [!WARNING]
@@ -201,7 +201,7 @@ The plugin adds a Swift import and marks the generated bundle-selection code in 
 
 Once linked, a later prebuild reads the version and the edit comment, nothing else:
 
-Both platforms use the shared template revision v6.
+Both platforms use the shared template revision v5.
 
 | What it finds                         | What it does                     |
 | ------------------------------------- | -------------------------------- |

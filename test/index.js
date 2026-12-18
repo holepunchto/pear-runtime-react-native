@@ -95,7 +95,7 @@ test('another version is replaced while the edit comment is there', (t) => {
   for (const { name, patch, stock } of PLATFORMS) {
     const linked = patch(stock())
 
-    for (const other of ['1', '3', '4', '5', '99']) {
+    for (const other of ['1', '3', '4', '6', '99']) {
       const previous = linked
         .replace(/^internal import PearOtaBoot\n/, '')
         .replace(/OTA v\d+/g, 'OTA v' + other)
