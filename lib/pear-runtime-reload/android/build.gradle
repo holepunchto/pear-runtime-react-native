@@ -3,6 +3,8 @@ plugins {
   id 'expo-module-gradle-plugin'
 }
 
+version = '1.0.0'
+
 layout.buildDirectory = rootProject.layout.buildDirectory.dir("pear-runtime-reload")
 
 android {
