@@ -1,10 +1,12 @@
 package to.holepunch.pear.runtime
 
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -42,6 +44,29 @@ class PearOtaBootTest {
     restarted.confirm("2.0.1")
     assertEquals("2.0.1", select(PearOtaBoot())?.readText())
     assertNull(select(PearOtaBoot(), native = "2.0.1"))
+  }
+
+  @Test
+  fun movesAssetsAndLeavesAnEmptyUpdateDirectory() {
+    stage("2.0.0")
+    val link = Files.createLink(File(root, "original").toPath(), File(root, "ota/images/logo.png").toPath())
+    val slot = select()!!.parentFile
+    assertTrue(Files.isSameFile(link, File(slot, "images/logo.png").toPath()))
+    assertEquals(0, File(root, "ota").list()!!.size)
+  }
+
+  @Test
+  fun rejectedAssetsCannotDisplaceMainOrRetryOnRestart() {
+    stage("1.1.0")
+    val previous = select()!!
+    boot.confirm("1.1.0")
+    stage("2.0.0")
+    Files.createSymbolicLink(File(root, "ota/images/link").toPath(), previous.toPath())
+    assertEquals(previous, select())
+    stage("2.0.0")
+    assertEquals(previous, select(PearOtaBoot()))
+    stage("2.0.1")
+    assertEquals("2.0.1", select(PearOtaBoot())?.readText())
   }
 
   @Test

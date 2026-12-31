@@ -50,8 +50,8 @@ class PearOtaBoot {
     val previous = listOfNotNull(nativeVersion, main, tried)
     if (candidate != null && previous.all { OtaBundle.isNewer(candidate, it) }) {
       try {
-        val slot = snapshot(incoming, slots, candidate)
         writeState(root, state.put("tried", candidate))
+        val slot = moveToSlot(incoming, slots, candidate)
         trial = slot
         return File(slot, APP_BUNDLE).absolutePath
       } catch (_: Exception) {
@@ -125,24 +125,23 @@ class PearOtaBoot {
     }
   }
 
-  private fun snapshot(incoming: File, slots: File, version: String): File {
+  private fun moveToSlot(incoming: File, slots: File, version: String): File {
     Files.createDirectories(slots.toPath())
     check(isDirectory(slots)) { "Invalid OTA slot directory" }
     val temp = File(slots, ".incoming").toPath()
-    val source = incoming.toPath()
-    Files.walk(source).use { entries ->
+    Files.move(incoming.toPath(), temp, ATOMIC_MOVE)
+    Files.createDirectories(incoming.toPath())
+    check(version(temp.toFile()) == version) { "The incoming OTA changed" }
+    Files.walk(temp).use { entries ->
       entries.forEach { entry ->
-        val dest = temp.resolve(source.relativize(entry))
-        if (Files.isDirectory(entry, NOFOLLOW_LINKS)) Files.createDirectory(dest)
-        else {
-          check(Files.isRegularFile(entry, NOFOLLOW_LINKS)) { "Unsupported OTA bundle entry" }
-          Files.copy(entry, dest, NOFOLLOW_LINKS)
+        check(Files.isDirectory(entry, NOFOLLOW_LINKS) || Files.isRegularFile(entry, NOFOLLOW_LINKS)) {
+          "Unsupported OTA bundle entry"
         }
       }
     }
-    check(version(temp.toFile()) == version && version(incoming) == version) { "The incoming OTA changed" }
     val slot = File(slots, version)
     Files.move(temp, slot.toPath(), ATOMIC_MOVE)
+    syncDirectory(incoming.parentFile)
     syncDirectory(slots)
     return slot
   }

@@ -80,7 +80,7 @@ For plain React Native projects the native logic has to be integrated by hand, s
 
 ## Boot control
 
-In release builds, native tries a new OTA if its version exceeds the installed app and every previously tried OTA under [SemVer precedence](https://semver.org). It copies the bundle and its assets into a versioned directory and records the attempt before running JavaScript. Debug builds use Metro.
+In release builds, native tries a new OTA if its version exceeds the installed app and every previously tried OTA under [SemVer precedence](https://semver.org). It records the attempt before moving the OTA directory, validates its contents, then atomically renames it into a versioned slot. The last confirmed bundle stays in place until JavaScript confirms the new one. Debug builds use Metro.
 
 - **iOS** allows two attempts. A foreground launch can still appear to be in the background when iOS asks for the bundle. Every launch is eligible, and if the process exits before confirmation, the next launch retries the saved bundle once.
 - **Android** allows one attempt and only starts a trial when the app has a UI.

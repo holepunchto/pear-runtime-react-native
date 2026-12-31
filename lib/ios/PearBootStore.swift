@@ -57,10 +57,10 @@ public final class PearBootStore {
     {
       prune(keeping: state.main)
       do {
-        let bundle = try snapshot(version)
         state.tried = version
         state.attempts = 1
         try write(state)
+        let bundle = try moveToSlot(version)
         trial = version
         return bundle
       } catch {
@@ -121,19 +121,21 @@ public final class PearBootStore {
     return self.version(in: slot) == version ? slot.appendingPathComponent("app.bundle") : nil
   }
 
-  private func snapshot(_ version: String) throws -> URL {
+  private func moveToSlot(_ version: String) throws -> URL {
     try files.createDirectory(at: slots, withIntermediateDirectories: true)
     guard isDirectory(slots) else { throw BootError.invalidSnapshot }
     let temporary = slots.appendingPathComponent(".incoming")
-    try files.copyItem(at: incoming, to: temporary)
+    try files.createDirectory(at: temporary, withIntermediateDirectories: false)
+    guard renamex_np(incoming.path, temporary.path, UInt32(RENAME_SWAP)) == 0,
+      self.version(in: temporary) == version
+    else { throw BootError.invalidSnapshot }
     for path in try files.subpathsOfDirectory(atPath: temporary.path) {
       let entry = temporary.appendingPathComponent(path)
       guard isRegularFile(entry) || isDirectory(entry) else { throw BootError.invalidSnapshot }
     }
-    guard self.version(in: incoming) == version, self.version(in: temporary) == version
-    else { throw BootError.invalidSnapshot }
     let slot = slots.appendingPathComponent(version)
-    try files.moveItem(at: temporary, to: slot)
+    guard rename(temporary.path, slot.path) == 0 else { throw BootError.invalidSnapshot }
+    syncDirectory(root)
     syncDirectory(slots)
     return slot.appendingPathComponent("app.bundle")
   }

@@ -47,7 +47,14 @@ struct PearBootStoreTest {
       precondition(selected() == nil)
     }
     try install("1.1.0")
+    let asset = incoming.appendingPathComponent("assets/photo.jpg")
+    let original = try files.attributesOfItem(atPath: asset.path)[.systemFileNumber] as? NSNumber
     precondition(selected() == "1.1.0")
+    let moved = slots.appendingPathComponent("1.1.0/assets/photo.jpg")
+    let current = try files.attributesOfItem(atPath: moved.path)[.systemFileNumber] as? NSNumber
+    precondition(original != nil && original == current)
+    let pending = try files.contentsOfDirectory(atPath: incoming.path)
+    precondition(pending.isEmpty)
     precondition(selected() == "1.1.0")
     precondition(attempts() == 1)
     try files.removeItem(at: incoming)
@@ -120,9 +127,12 @@ struct PearBootStoreTest {
     try files.createSymbolicLink(at: incoming.appendingPathComponent("assets/link"), withDestinationURL: state)
     precondition(selected() == "1.10.0")
     try install("2.0.1")
+    store = PearBootStore(root: root)
+    precondition(selected() == "1.10.0")
+    try install("2.0.2")
     let orphan = slots.appendingPathComponent(".incoming")
     try files.createDirectory(at: orphan, withIntermediateDirectories: false)
-    precondition(selected() == "2.0.1")
+    precondition(selected() == "2.0.2")
     precondition(!files.fileExists(atPath: orphan.path))
 
     try Data(#"{"main":"../outside","tried":"2.0.1"}"#.utf8).write(to: state)
